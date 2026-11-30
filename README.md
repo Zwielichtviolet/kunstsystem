@@ -2,13 +2,17 @@ Kunstsystem — «Рупор искусства»
 
 Kunstsystem — интерактивный справочник художественных стилей и направлений, оформленный как атмосферный компьютерный терминал. Проект объединяет каталог искусства, командную строку, хронологию направлений и галерею произведений в едином интерфейсе Terminal.
 
-Публичный сайт: https://zwielichtviolet.github.io/kunstsystem/
+1.Ссылки и информация:
 
-Репозиторий: https://github.com/Zwielichtviolet/kunstsystem
+Публичный сайт: [kunstsystem](https://zwielichtviolet.github.io/kunstsystem/)
+
+Репозиторий: [github](https://github.com/Zwielichtviolet/kunstsystem)
 
 Лицензия: MIT
 
-Сайт-мотиватор: https://wallsbreathe.netlify.app/
+Сайт-мотиватор: [wallsbreathe](https://wallsbreathe.netlify.app/)
+
+Сайт-БД: [supabase.com](https://supabase.com/dashboard/project/giawhwufdeziotwjevhu/editor/17644)
 
 История основных версий:
 
