@@ -56,6 +56,53 @@ function getStyleCatalog() {
     return DATA.filter(function (item) { return STYLE_CATEGORIES[item.slug] === 'styles'; });
 }
 
+var LAST_PAGE_KEY = 'ks_last_page';
+var LEGACY_LAST_STYLE_KEY = 'ks_last_slug';
+
+function getPracticeBranch(slug) {
+    var found = null;
+    (ART_PRACTICE_BRANCHES || []).forEach(function (item) {
+        if (item.slug === slug) found = item;
+    });
+    return found;
+}
+
+function getPageTitle(slug) {
+    if (slug === ART_PRACTICE_MAP_SLUG) return 'Карта художественных практик';
+    var style = null;
+    DATA.forEach(function (item) { if (item.slug === slug) style = item; });
+    if (style) return style.ru + ' / ' + style.de;
+    var branch = getPracticeBranch(slug);
+    if (branch) return branch.title;
+    if (slug === 'overview-arts') return 'Виды искусства и медиа';
+    if (slug === 'overview-crafts') return 'Декоративно-прикладное искусство и ремёсла';
+    return '';
+}
+
+function saveLastPage(slug) {
+    if (!slug) return;
+    lsSet(LAST_PAGE_KEY, slug);
+    /* Поддерживаем старый ключ для уже существующих локальных профилей. */
+    if (DATA.some(function (item) { return item.slug === slug && STYLE_CATEGORIES[item.slug] === 'styles'; })) {
+        lsSet(LEGACY_LAST_STYLE_KEY, slug);
+    }
+}
+
+function getLastPageSlug() {
+    return lsGet(LAST_PAGE_KEY) || lsGet(LEGACY_LAST_STYLE_KEY) || '';
+}
+
+function openLastPage() {
+    var slug = getLastPageSlug();
+    if (!slug || !getPageTitle(slug)) {
+        print('пока нет сохранённой страницы. Сначала откройте раздел или художественное направление.', 'cmd-muted');
+        return;
+    }
+    print('возвращаюсь к странице: ' + getPageTitle(slug), 'cmd-muted');
+    if (location.hash.replace(/^#/, '') === slug) route();
+    else location.hash = slug;
+}
+
 function renderIndex() {
     winTitle.textContent = 'kunst_system.exe [Hauptmenü]';
     var html = '<div class="command-line"><span class="prompt">' + PROMPT + '</span> <span style="color:#27c93f">whoami</span></div>';
@@ -64,15 +111,12 @@ function renderIndex() {
     html += dual('Interaktives Verzeichnis der Bildstile', 'Интерактивный справочник изобразительных стилей', 'desc-dual');
 
 
-    /* ссылка «открыть снова» для последнего просмотренного стиля */
-    var last = lsGet('ks_last_slug');
-    if (last) {
-        var lastStyle = null;
-        DATA.forEach(function (x) { if (x.slug === last) lastStyle = x; });
-        if (lastStyle) {
-            html += '<a class="simple-link" data-slug="' + esc(lastStyle.slug) + '">' +
-                '<span class="prompt">' + PROMPT + '</span> открыть снова: ' + esc(lastStyle.ru) + ' / ' + esc(lastStyle.de) + '</a>';
-        }
+    /* Ссылка возвращает на последнюю открытую страницу любого типа. */
+    var last = getLastPageSlug();
+    var lastTitle = last ? getPageTitle(last) : '';
+    if (lastTitle) {
+        html += '<a class="simple-link resume-link" data-slug="' + esc(last) + '">' +
+            '<span class="prompt">' + PROMPT + '</span> открыть снова: ' + esc(lastTitle) + '</a>';
     }
 
     html += dual(PROMPT + ' ls ./stile', PROMPT + ' показать стили', 'green-command');
@@ -159,8 +203,8 @@ function renderStyle(slug) {
     DATA.forEach(function (x) { if (x.slug === slug) s = x; });
     if (!s) { renderIndex(); return; }
 
-    /* запоминаем последний открытый стиль */
-    lsSet('ks_last_slug', s.slug);
+    /* Запоминаем последнюю открытую страницу, сохраняя совместимость со старым ключом. */
+    saveLastPage(s.slug);
 
     winTitle.textContent = 'kunst_system.exe [' + s.de + ']';
     var html = '<a class="simple-link" data-nav="index"><span class="prompt">' + PROMPT + '</span> вернуться в главное меню</a>';
@@ -172,11 +216,9 @@ function renderStyle(slug) {
     html += dual(PROMPT + ' cat beschreibung.txt', PROMPT + ' прочитать описание', 'green-command');
     html += renderDirectionSignal(s);
     html += '<div class="text-block">' + s.tb + '</div>';
-    html += dual(PROMPT + ' ls ./künstler', PROMPT + ' список художников', 'green-command');
     html += '<ul class="style-list">';
     s.artists.forEach(function (a) { html += '<li>- ' + esc(a) + '</li>'; });
     html += '</ul>';
-    html += dual(PROMPT + ' display ./beispiele', PROMPT + ' показать примеры работ', 'green-command');
     html += '<section class="gallery-section"><div class="section-kicker">SIGNAL ARCHIVE / VISUAL RECORDS</div><h2 class="section-heading">Примеры произведений</h2><div class="image-grid">';
     s.works.forEach(function (w) {
         html += '<div class="image-card">' +
@@ -196,50 +238,134 @@ function renderStyle(slug) {
 }
 
 function renderTaxonomy() {
-    var routes = {
-        arts: { slug: 'overview-arts', label: 'Открыть обзор видов искусства и медиа' },
-        crafts: { slug: 'overview-crafts', label: 'Открыть обзор декоративно-прикладного искусства' },
-        religion: { slug: 'religioese-kunst', label: 'Открыть обзор религиозного искусства' }
-    };
-    var html = '<section class="taxonomy"><div class="section-kicker">INDEX / CLASSIFICATION</div><h2 class="section-heading">Карта художественных практик</h2><div class="taxonomy-grid">';
-    KUNST_TAXONOMY.forEach(function (item, index) {
-        html += '<article class="taxonomy-item"><span class="taxonomy-index">0' + (index + 1) + ' / FIELD</span><strong>' + esc(item.title) + '</strong><p>' + esc(item.description) + '</p>';
-        if (routes[item.id]) html += '<a class="taxonomy-link" data-slug="' + routes[item.id].slug + '">' + routes[item.id].label + ' →</a>';
-        else html += '<span class="taxonomy-note">Каталог стилей представлен выше ↑</span>';
-        html += '</article>';
+    var html = '<section class="taxonomy"><div class="section-kicker">INDEX / CLASSIFICATION</div>' +
+        '<h2 class="section-heading">Карта художественных практик</h2>' +
+        '<p class="practice-map-intro">Шесть координат художественной практики: стиль, медиум, техника, предмет, жанр и способ взаимодействия со зрителем. Они дополняют друг друга, а не заменяют один другой.</p>' +
+        '<div class="taxonomy-grid">';
+    ART_PRACTICE_BRANCHES.forEach(function (item, index) {
+        html += '<article class="taxonomy-item practice-taxonomy-item">' +
+            '<span class="taxonomy-index">0' + (index + 1) + ' / FIELD</span>' +
+            '<strong>' + esc(item.title) + '</strong><p>' + esc(item.short) + '</p>' +
+            '<a class="taxonomy-link" data-slug="' + esc(item.slug) + '">Исследовать раздел →</a>' +
+            '</article>';
     });
-    html += '</div></section>';
+    html += '</div><div class="taxonomy-bottom-links">' +
+        '<a class="taxonomy-link" data-slug="' + ART_PRACTICE_MAP_SLUG + '">Открыть полную карту практик →</a>' +
+        '<span class="taxonomy-note">Поперечная тема: <a data-slug="religioese-kunst">религиозное искусство</a></span>' +
+        '</div></section>';
     return html;
 }
 
-function renderOverview(kind) {
-    var pages = {
-        'overview-arts': {
-            title: 'ВИДЫ ИСКУССТВА И МЕДИА', de: 'KUNSTFORMEN / MEDIEN',
-            description: 'Формы и носители художественного высказывания. Живопись, скульптура, архитектура, кино и видеоигры не являются стилями сами по себе: внутри каждой формы могут сосуществовать разные визуальные языки.',
-            entries: ['Живопись — работа с цветом, линией, фактурой и плоскостью', 'Скульптура — создание объёмной формы и пространства', 'Архитектура — организация пространства, конструкции и среды', 'Кино — движущееся изображение, монтаж, свет и звук', 'Видеоигры — интерактивная форма, объединяющая изображение, звук и действие']
-        },
-        'overview-crafts': {
-            title: 'ДЕКОРАТИВНО-ПРИКЛАДНОЕ ИСКУССТВО И РЕМЁСЛА', de: 'ANGEWANDTE KUNST / HANDWERK',
-            description: 'Практики создания предметов, в которых соединяются функция, материал и художественная форма. Ремесло не является отдельным стилем: изделия могут включать признаки готики, барокко, модерна и других направлений.',
-            entries: ['Ювелирное дело — металл, камни, эмаль и орнамент', 'Кузнечное дело — художественная обработка металла', 'Керамика — форма, глазурь, обжиг и декор', 'Текстиль — ткань, вышивка, узор и структура материала', 'Мебель и предметный дизайн — функциональные объекты и их эстетика']
-        }
-    };
-    var page = pages[kind];
-    if (!page) { renderIndex(); return; }
-    winTitle.textContent = 'kunst_system.exe [' + page.de + ']';
+function renderPracticeMap() {
+    saveLastPage(ART_PRACTICE_MAP_SLUG);
+    winTitle.textContent = 'kunst_system.exe [ART PRACTICE MAP]';
     var html = '<a class="simple-link" data-nav="index"><span class="prompt">' + PROMPT + '</span> вернуться в главное меню</a>';
-    html += '<div class="overview-panel"><div class="section-kicker">REFERENCE DATABASE / FIELD GUIDE</div>';
-    html += dual(page.de, page.title, 'title-dual glitch-text');
-    html += '<p class="overview-description">' + esc(page.description) + '</p><div class="overview-list">';
-    page.entries.forEach(function (entry, i) { html += '<div class="overview-entry"><span>0' + (i + 1) + '</span><p>' + esc(entry) + '</p></div>'; });
-    html += '</div><div class="overview-foot">FIELD NOTES // KUNSTSYSTEM ARCHIVE</div></div>';
-    html += '<footer class="page-footer"><span>END OF RECORD // ' + kind.toUpperCase() + '</span><button type="button" class="share-quiet" id="share-article">↗ Поделиться обзором</button></footer>';
+    html += dual('KUNSTSYSTEM / CLASSIFICATION MAP', 'КАРТА ХУДОЖЕСТВЕННЫХ ПРАКТИК', 'title-dual glitch-text');
+    html += '<p class="overview-description">Карта помогает определить, к какой системе относится произведение. Она не выстраивает искусство в одну линейную иерархию: одно произведение одновременно имеет стиль, медиум, технику, жанр и контекст.</p>';
+    html += '<section class="practice-map-guide"><div class="section-kicker">READ THE MAP / ЧИТАТЬ КАРТУ</div><div class="practice-axis-grid">' +
+        '<article><span>01 / ЯЗЫК</span><strong>Стиль и направление</strong><p>Как организованы форма, образ и художественный язык.</p></article>' +
+        '<article><span>02 / ФОРМА</span><strong>Вид искусства и медиа</strong><p>В какой форме существует произведение.</p></article>' +
+        '<article><span>03 / МЕТОД</span><strong>Техника и материал</strong><p>Как и из чего оно создано.</p></article>' +
+        '<article><span>04 / ПРЕДМЕТ</span><strong>Прикладная практика</strong><p>Как художественная форма работает в предметной среде.</p></article>' +
+        '<article><span>05 / СЮЖЕТ</span><strong>Жанр и тема</strong><p>Что изображено и о чём рассказывает работа.</p></article>' +
+        '<article><span>06 / ОПЫТ</span><strong>Междисциплинарная практика</strong><p>Как соединяются пространство, действие, звук и участие.</p></article>' +
+        '</div></section>';
+    html += '<section class="practice-map-section"><div class="section-kicker">MAIN FIELDS / ОСНОВНЫЕ ВЕТВИ</div><div class="practice-map-grid">';
+    ART_PRACTICE_BRANCHES.forEach(function (item, index) {
+        html += '<article class="practice-node">' +
+            '<span class="taxonomy-index">0' + (index + 1) + ' / ' + esc(item.id.toUpperCase()) + '</span>' +
+            '<h2>' + esc(item.title) + '</h2><p>' + esc(item.description) + '</p>' +
+            '<div class="practice-node-meta">' + esc(item.principle) + '</div>' +
+            '<a class="taxonomy-link" data-slug="' + esc(item.slug) + '">Открыть ветвь →</a>' +
+            '</article>';
+    });
+    html += '</div></section>';
+    html += '<section class="practice-theme-panel"><div class="section-kicker">CROSS-CUTTING FIELD / ПОПЕРЕЧНАЯ ТЕМА</div>' +
+        '<h2>Религиозное искусство</h2>' +
+        '<p>Это тематическая и культурная область, а не отдельный стиль или медиум. Религиозные образы встречаются в архитектуре, живописи, скульптуре, каллиграфии, декоративных искусствах и многих исторических традициях.</p>' +
+        '<a class="taxonomy-link" data-slug="religioese-kunst">Открыть тематический обзор →</a></section>';
+    html += '<section class="practice-examples"><div class="section-kicker">CROSS REFERENCES / ПРИМЕРЫ СВЯЗЕЙ</div>' +
+        '<h2 class="section-heading">Одно произведение — несколько координат</h2>' +
+        '<div class="practice-example-row"><strong>Готический витраж собора</strong><span>Готика / архитектурное пространство / витражная техника / религиозный контекст</span></div>' +
+        '<div class="practice-example-row"><strong>Портрет маслом на холсте</strong><span>Живопись / масляная техника / жанр портрета / выбранный художественный стиль</span></div>' +
+        '<div class="practice-example-row"><strong>Интерактивная цифровая инсталляция</strong><span>Цифровое медиа / инсталляция / интерактивность / работа с данными и пространством</span></div>' +
+        '</section>';
+    html += '<div class="overview-foot">MAP INDEX // KUNSTSYSTEM ARCHIVE</div>';
+    html += '<footer class="page-footer"><span>END OF MAP // ART PRACTICES</span><button type="button" class="share-quiet" id="share-article">↗ Поделиться картой</button></footer>';
     html += cliHtml();
     screen.removeAttribute('data-style');
     screen.innerHTML = html;
     reveal();
     bindScreen();
+}
+
+function renderPracticeBranch(slug) {
+    var page = getPracticeBranch(slug);
+    if (!page) { renderIndex(); return; }
+    saveLastPage(slug);
+    winTitle.textContent = 'kunst_system.exe [' + page.de + ']';
+    var html = '<a class="simple-link" data-slug="' + ART_PRACTICE_MAP_SLUG + '"><span class="prompt">' + PROMPT + '</span> вернуться к карте практик</a>';
+    html += dual(page.de, page.title, 'title-dual glitch-text');
+    html += '<div class="overview-panel practice-branch-panel"><div class="section-kicker">REFERENCE DATABASE / FIELD GUIDE</div>';
+    html += '<p class="overview-description">' + esc(page.description) + '</p>';
+    html += '<div class="practice-principle"><span>КЛЮЧЕВОЙ ВОПРОС</span><strong>' + esc(page.principle) + '</strong></div>';
+    if (page.id === 'styles') {
+        html += '<div class="section-kicker practice-list-kicker">STYLE CATALOG / ' + getStyleCatalog().length + ' RECORDS</div><div class="practice-style-list">';
+        getStyleCatalog().forEach(function (style, index) {
+            var year = YEARS[style.slug] ? ' // ' + YEARS[style.slug] : '';
+            html += '<a class="practice-style-row" data-slug="' + esc(style.slug) + '">' +
+                '<span class="practice-entry-number">' + String(index + 1).padStart(2, '0') + '</span>' +
+                '<span><strong>' + esc(style.ru) + '</strong><small>' + esc(style.de) + year + '</small></span><span class="practice-open-mark">↗</span></a>';
+        });
+        html += '</div>';
+    } else {
+        html += '<div class="practice-entry-grid">';
+        (page.entries || []).forEach(function (entry, index) {
+            html += '<article class="practice-entry"><span class="practice-entry-number">' + String(index + 1).padStart(2, '0') + ' / RECORD</span>' +
+                '<h2>' + esc(entry.title) + '</h2><p>' + esc(entry.description) + '</p>' +
+                (entry.examples ? '<div class="practice-examples-label">ПРИМЕРЫ / ' + esc(entry.examples) + '</div>' : '') +
+                '</article>';
+        });
+        html += '</div>';
+    }
+    html += '</div>';
+    if ((page.related && page.related.length) || (page.relatedStyles && page.relatedStyles.length)) {
+        html += '<section class="practice-related">';
+        if (page.related && page.related.length) {
+            html += '<div class="section-kicker">CONNECTED FIELDS / СВЯЗАННЫЕ ВЕТВИ</div><div class="practice-related-links">';
+            page.related.forEach(function (relatedSlug) {
+                var related = getPracticeBranch(relatedSlug);
+                if (related) html += '<a data-slug="' + esc(related.slug) + '">' + esc(related.title) + ' ↗</a>';
+            });
+            html += '</div>';
+        }
+        if (page.relatedStyles && page.relatedStyles.length) {
+            html += '<div class="section-kicker practice-related-style-kicker">STYLE REFERENCES / СВЯЗАННЫЕ НАПРАВЛЕНИЯ</div><div class="practice-related-links">';
+            page.relatedStyles.forEach(function (styleSlug) {
+                var style = null;
+                DATA.forEach(function (item) { if (item.slug === styleSlug && STYLE_CATEGORIES[item.slug] === 'styles') style = item; });
+                if (style) html += '<a data-slug="' + esc(style.slug) + '">' + esc(style.ru) + ' ↗</a>';
+            });
+            html += '</div>';
+        }
+        html += '</section>';
+    }
+    html += '<div class="overview-foot">FIELD NOTES // KUNSTSYSTEM ARCHIVE</div>';
+    html += '<footer class="page-footer"><span>END OF RECORD // ' + esc(slug.toUpperCase()) + '</span><button type="button" class="share-quiet" id="share-article">↗ Поделиться разделом</button></footer>';
+    html += cliHtml();
+    screen.removeAttribute('data-style');
+    screen.innerHTML = html;
+    reveal();
+    bindScreen();
+}
+
+/* Старые адреса обзоров сохраняются, чтобы не ломать прежние ссылки. */
+function renderOverview(kind) {
+    var aliases = {
+        'overview-arts': 'practice-arts',
+        'overview-crafts': 'practice-crafts'
+    };
+    renderPracticeBranch(aliases[kind] || kind);
 }
 
 function renderComments(slug) {
@@ -374,24 +500,60 @@ function bindScreen() {
 
 function route() {
     if (!nickname) { renderWelcome(); return; }
-    var slug = location.hash.replace('#', '');
+    var slug = location.hash.replace(/^#/, '');
+    if (!slug) { renderIndex(); return; }
+    if (slug === ART_PRACTICE_MAP_SLUG) { renderPracticeMap(); return; }
     if (slug === 'overview-arts' || slug === 'overview-crafts') { renderOverview(slug); return; }
-    if (slug) renderStyle(slug); else renderIndex();
+    if (getPracticeBranch(slug)) { renderPracticeBranch(slug); return; }
+    var known = DATA.some(function (item) { return item.slug === slug; });
+    if (known) { renderStyle(slug); return; }
+    location.hash = '';
 }
 window.addEventListener('hashchange', route);
 
-function findStyle(query) {
-    var norm = function (s) {
-        return s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
-            .replace(/ß/g, 'ss').replace(/[\s\-_]/g, '');
-    };
-    var q = norm(query);
-    var idx = parseInt(q, 10);
-    return getStyleCatalog().filter(function (s, i) {
-        var n = i < 9 ? '0' + (i + 1) : String(i + 1);
-        return n === q || norm(s.slug) === q || norm(s.de) === q || norm(s.ru) === q ||
-            (!isNaN(idx) && idx === i + 1);
-    })[0];
+function normalizeTarget(value) {
+    return String(value || '').toLowerCase().trim()
+        .replace(/ё/g, 'е').replace(/ä/g, 'ae').replace(/ö/g, 'oe')
+        .replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+        .replace(/[^a-zа-я0-9]+/gi, '');
+}
+
+function findNavigationTarget(query) {
+    var q = normalizeTarget(query);
+    if (!q) return null;
+    var targets = [{
+        slug: ART_PRACTICE_MAP_SLUG,
+        title: 'Карта художественных практик',
+        aliases: ['карта', 'карту', 'открыть карту', 'картахудожественныхпрактик', 'artpractices', 'practice-map', 'map']
+    }];
+    ART_PRACTICE_BRANCHES.forEach(function (branch) {
+        targets.push({
+            slug: branch.slug, title: branch.title,
+            aliases: [branch.id, branch.de, branch.short, branch.slug].concat(branch.aliases || [])
+        });
+    });
+    DATA.forEach(function (item) {
+        if (STYLE_CATEGORIES[item.slug] === 'styles' || item.slug === 'religioese-kunst') {
+            targets.push({
+                slug: item.slug, title: item.ru + ' / ' + item.de,
+                aliases: [item.slug, item.ru, item.de]
+            });
+        }
+    });
+    var styles = getStyleCatalog();
+    var numeric = parseInt(q, 10);
+    if (!isNaN(numeric) && String(numeric) === q && numeric >= 1 && numeric <= styles.length) {
+        var style = styles[numeric - 1];
+        return { slug: style.slug, title: style.ru + ' / ' + style.de };
+    }
+    for (var i = 0; i < targets.length; i++) {
+        var aliases = targets[i].aliases || [];
+        for (var j = 0; j < aliases.length; j++) {
+            if (normalizeTarget(aliases[j]) === q) return targets[i];
+        }
+        if (normalizeTarget(targets[i].title) === q) return targets[i];
+    }
+    return null;
 }
 
 function print(text, cls) {
@@ -403,10 +565,31 @@ function print(text, cls) {
     div.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
 }
 
+function openNavigationTarget(args) {
+    var query = args.join(' ').trim();
+    if (!query) { print('использование: open <номер, стиль или раздел карты>', 'cmd-muted'); return; }
+    if (['снова', 'последнее', 'последнюю', 'last', 'again', 'resume'].indexOf(normalizeTarget(query)) !== -1) {
+        openLastPage();
+        return;
+    }
+    var target = findNavigationTarget(query);
+    if (target) {
+        print('открываю ' + target.title + ' ...', 'cmd-muted');
+        setTimeout(function () {
+            if (location.hash.replace(/^#/, '') === target.slug) route();
+            else location.hash = target.slug;
+        }, 250);
+    } else {
+        print('раздел не найден: ' + query + '. Введите ls или откройте карту художественных практик.', 'cmd-error');
+    }
+}
+
 function showHelp() {
     print('доступные команды:', 'cmd-muted');
     print('  ls (l)                — список стилей');
-    print('  open <номер/имя> (op) — открыть стиль (напр. op 13)');
+    print('  open <номер/имя/раздел> — открыть стиль или ветвь карты');
+    print('  resume | again | снова — вернуться к последней странице');
+    print('  map — открыть карту художественных практик');
     print('  timeline (tl)         — стили по годам');
     print('  random (zufall, rnd)  — случайный стиль');
     print('  cat beschreibung.txt  — описание (в начало страницы)');
@@ -431,14 +614,20 @@ var COMMANDS = {
         });
     },
     l: function () { COMMANDS.ls(); },
-    open: function (args) {
-        if (!args.length) { print('использование: open <номер или название>', 'cmd-muted'); return; }
-        var s = findStyle(args.join(' '));
-        if (s) { print('открываю ' + s.de + ' / ' + s.ru + ' ...', 'cmd-muted'); setTimeout(function () { location.hash = s.slug; }, 350); }
-        else print('стиль не найден: ' + args.join(' ') + '. введите ls', 'cmd-error');
+    open: function (args) { openNavigationTarget(args); },
+    op: function (args) { openNavigationTarget(args); },
+    cd: function (args) { openNavigationTarget(args); },
+    resume: function () { openLastPage(); },
+    again: function () { openLastPage(); },
+    last: function () { openLastPage(); },
+    снова: function () { openLastPage(); },
+    открыть: function (args) {
+        if (!args.length || normalizeTarget(args.join(' ')) === 'снова') openLastPage();
+        else openNavigationTarget(args);
     },
-    op: function (args) { COMMANDS.open(args); },
-    cd: function (args) { COMMANDS.open(args); },
+    'art-practices': function () { location.hash = ART_PRACTICE_MAP_SLUG; },
+    map: function () { location.hash = ART_PRACTICE_MAP_SLUG; },
+    карта: function () { location.hash = ART_PRACTICE_MAP_SLUG; },
     timeline: function () {
         getStyleCatalog().slice().sort(function (a, b) {
             return (YEARS[a.slug] || 9999) - (YEARS[b.slug] || 9999);
