@@ -12,7 +12,7 @@ Kunstsystem — интерактивный справочник художест
 
 Сайт-мотиватор: [wallsbreathe](https://wallsbreathe.netlify.app/)
 
-Сайт-БД: [supabase.com](https://supabase.com/dashboard/project/giawhwufdeziotwjevhu/editor/17644)
+Сайт-БД: [supabase](https://supabase.com/dashboard/project/giawhwufdeziotwjevhu/editor/17644)
 
 История основных версий:
 
